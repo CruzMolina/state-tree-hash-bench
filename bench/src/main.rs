@@ -28,12 +28,12 @@ fn to_hex(bytes: &[u8]) -> String {
     s
 }
 
-/// CPU warmup + median of 9 trials in nanoseconds per iteration.
+/// CPU warmup + p10 (2nd fastest) of 15 trials (filters OS preemption spikes cleanly).
 fn bench_ns<F: FnMut()>(iters: usize, mut f: F) -> f64 {
-    for _ in 0..((iters / 8).max(400)) {
+    for _ in 0..((iters / 6).max(600)) {
         f();
     }
-    let mut samples = [0.0f64; 9];
+    let mut samples = [0.0f64; 15];
     for s in &mut samples {
         let t0 = Instant::now();
         for _ in 0..iters {
@@ -43,7 +43,7 @@ fn bench_ns<F: FnMut()>(iters: usize, mut f: F) -> f64 {
         *s = dt / (iters as f64);
     }
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    samples[4]
+    samples[1]
 }
 
 fn verify_kats(sha2_hw: bool, sha512_hw: bool) {
@@ -227,14 +227,14 @@ where
     // Warmup twice so L2 cache & P-core boost settle cleanly
     run_once();
     run_once();
-    let mut samples = [0.0f64; 9];
+    let mut samples = [0.0f64; 15];
     for s in &mut samples {
         let t0 = Instant::now();
         run_once();
         *s = (t0.elapsed().as_nanos() as f64) / (nodes as f64);
     }
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    samples[4]
+    samples[1]
 }
 
 fn main() {
@@ -259,7 +259,7 @@ fn main() {
     }
 
     // 1. 2-to-1 Merkle Compression Cliff across domain/tweak lengths d
-    println!("### 1. 2-to-1 Merkle Node Compression vs. Domain/Tweak Overhead `d` (ns/op, median of 9)");
+    println!("### 1. 2-to-1 Merkle Node Compression vs. Domain/Tweak Overhead `d` (ns/op, p10 of 15)");
     println!("| Domain `d` (B) | Keccak-256 (64+d) | SHA-256 HW (64+d) | SHAKE256-320 (80+d) | SHA3-384t40 (80+d) | SHAKE256-384 (96+d) | SHA3-384 (96+d) | SHA-384 HW (96+d) | SHA3-384/SHAKE256 |");
     println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
@@ -288,7 +288,7 @@ fn main() {
     }
 
     // 2. Bulk Hashing Throughput (1 KiB, 64 KiB, 1 MiB)
-    println!("\n### 2. Bulk Hashing Latency & Throughput (MiB/s, median of 9)");
+    println!("\n### 2. Bulk Hashing Latency & Throughput (MiB/s, p10 of 15)");
     println!("| Size | Keccak-256 | SHAKE256-384 (r=136) | SHA3-384 (r=104) | SHA3-384/SHAKE256 | SHA-256 HW | SHA-384 HW |");
     println!("|---:|---:|---:|---:|---:|---:|---:|");
 
@@ -313,7 +313,7 @@ fn main() {
 
     // 3. Batched 16,384-node Merkle Layer Rebuild (1T and all cores)
     let nodes = 16_384usize;
-    println!("\n### 3. Batched {}-Node 2-to-1 Merkle Layer Rebuild (ns/node, median of 9)", nodes);
+    println!("\n### 3. Batched {}-Node 2-to-1 Merkle Layer Rebuild (ns/node, p10 of 15)", nodes);
     println!("| Construction | Input (B) | 1T (ns/node) | {}T (ns/node) |", cores);
     println!("|---|---:|---:|---:|");
 

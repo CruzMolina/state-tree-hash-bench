@@ -13,12 +13,14 @@ pragma solidity ^0.8.28;
 contract MerkleBench {
     struct Root40 {
         bytes32 hi;
-        bytes8 lo;
+        // Dedicated full-word second slot avoids Solc's sub-word SLOAD+mask+SSTORE (+2,100 gas).
+        bytes32 lo;
     }
 
     struct Root48 {
         bytes32 hi;
-        bytes16 lo;
+        // Dedicated full-word second slot avoids Solc's sub-word SLOAD+mask+SSTORE (+2,100 gas).
+        bytes32 lo;
     }
 
     mapping(uint256 => bytes32) public roots32;
@@ -30,14 +32,14 @@ contract MerkleBench {
         roots32[id] = r;
     }
 
-    /// @notice Persist a 40-byte root (spills across 2 storage slots).
+    /// @notice Persist a 40-byte root across 2 dedicated storage slots (no sub-word SLOAD).
     function storeRoot40(uint256 id, bytes32 hi, bytes8 lo) external {
-        roots40[id] = Root40(hi, lo);
+        roots40[id] = Root40(hi, bytes32(lo));
     }
 
-    /// @notice Persist a 48-byte root (spills across 2 storage slots).
+    /// @notice Persist a 48-byte root across 2 dedicated storage slots (no sub-word SLOAD).
     function storeRoot48(uint256 id, bytes32 hi, bytes16 lo) external {
-        roots48[id] = Root48(hi, lo);
+        roots48[id] = Root48(hi, bytes32(lo));
     }
 
     /// @notice Load a 32-byte root (1 SLOAD).
@@ -48,13 +50,13 @@ contract MerkleBench {
     /// @notice Load a 40-byte root (2 SLOADs).
     function loadRoot40(uint256 id) external view returns (bytes32 hi, bytes8 lo) {
         Root40 storage r = roots40[id];
-        return (r.hi, r.lo);
+        return (r.hi, bytes8(r.lo));
     }
 
     /// @notice Load a 48-byte root (2 SLOADs).
     function loadRoot48(uint256 id) external view returns (bytes32 hi, bytes16 lo) {
         Root48 storage r = roots48[id];
-        return (r.hi, r.lo);
+        return (r.hi, bytes16(r.lo));
     }
 
     /// @notice Optimized assembly depth-N 32-byte Merkle proof verifier (1 EVM word per hash).
