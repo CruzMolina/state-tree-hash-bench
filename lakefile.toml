@@ -1,0 +1,6 @@
+name = "state-tree-hash-bench"
+version = "0.1.0"
+defaultTargets = ["StateTreeHash"]
+
+[[lean_lib]]
+name = "StateTreeHash"

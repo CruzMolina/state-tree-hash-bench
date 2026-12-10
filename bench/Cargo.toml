@@ -1,0 +1,10 @@
+[package]
+name = "state-tree-hash-bench"
+version = "0.1.0"
+edition = "2021"
+description = "Native ARMv8 benchmarks and NIST KATs for SHA3-384, SHAKE256, SHA-384, and Keccak-256 state-tree hashing"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

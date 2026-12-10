@@ -1,0 +1,5 @@
+.lake/
+bench/target/
+evm/out/
+evm/cache/
+.DS_Store
