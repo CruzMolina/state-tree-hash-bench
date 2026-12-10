@@ -78,7 +78,7 @@ for bars, vals in [(b1, g32), (b2, g40), (b3, g48)]:
         )
 
 ax2.annotate(
-    "40B pays the full 2-slot\npenalty (+99% SSTORE,\n+34% verify); 48B matches\nwithin <0.3% dispatch noise",
+    "40B pays the full 2-slot\npenalty (+99% SSTORE,\n+34% verify); 48B pays\nthe exact same 2-slot cost",
     xy=(0.12, 44.8), xytext=(0.74, 29.0),
     fontsize=9.0, fontweight="bold", color="#92400e",
     bbox=dict(boxstyle="round,pad=0.35", facecolor="#fffbeb", edgecolor="#f59e0b", lw=0.9),
