@@ -224,7 +224,8 @@ where
         }
     };
 
-    // Warmup
+    // Warmup twice so L2 cache & P-core boost settle cleanly
+    run_once();
     run_once();
     let mut samples = [0.0f64; 9];
     for s in &mut samples {
@@ -248,10 +249,13 @@ fn main() {
     println!("All NIST FIPS-202 & FIPS-180-4 KATs + boundary counts PASSED.");
     println!("==========================================================================\n");
 
-    // Global CPU warmup
+    // Global CPU warmup across Keccak (both rates) and SHA-2 HW engines
     let warm = [0x42u8; 128];
     for _ in 0..200_000 {
         black_box(keccak::sha3_384(black_box(&warm)));
+        black_box(keccak::sha3_384_trunc40(black_box(&warm[..80])));
+        black_box(sha2::sha384(black_box(&warm[..96]), sha512_hw));
+        black_box(sha2::sha256(black_box(&warm[..64]), sha2_hw));
     }
 
     // 1. 2-to-1 Merkle Compression Cliff across domain/tweak lengths d

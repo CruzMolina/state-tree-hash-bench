@@ -6,8 +6,17 @@ import "../src/MerkleBench.sol";
 contract MerkleBenchTest {
     MerkleBench internal bench;
 
+    bytes32 internal constant SEED_R32 = keccak256("seed32");
+    bytes32 internal constant SEED_R40_HI = keccak256("seed40_hi");
+    bytes8 internal constant SEED_R40_LO = bytes8(0x0102030405060708);
+    bytes32 internal constant SEED_R48_HI = keccak256("seed48_hi");
+    bytes16 internal constant SEED_R48_LO = bytes16(0x0102030405060708090a0b0c0d0e0f10);
+
     function setUp() public {
         bench = new MerkleBench();
+        bench.storeRoot32(7, SEED_R32);
+        bench.storeRoot40(7, SEED_R40_HI, SEED_R40_LO);
+        bench.storeRoot48(7, SEED_R48_HI, SEED_R48_LO);
     }
 
     function test_storeRoot32_cold() public {
@@ -26,26 +35,18 @@ contract MerkleBenchTest {
         );
     }
 
-    function test_loadRoot32_warm() public {
-        bytes32 r = keccak256("root32");
-        bench.storeRoot32(7, r);
-        require(bench.loadRoot32(7) == r, "root32 mismatch");
+    function test_loadRoot32_cold() public view {
+        require(bench.loadRoot32(7) == SEED_R32, "root32 mismatch");
     }
 
-    function test_loadRoot40_warm() public {
-        bytes32 hi = keccak256("root40_hi");
-        bytes8 lo = bytes8(0x0102030405060708);
-        bench.storeRoot40(7, hi, lo);
+    function test_loadRoot40_cold() public view {
         (bytes32 rHi, bytes8 rLo) = bench.loadRoot40(7);
-        require(rHi == hi && rLo == lo, "root40 mismatch");
+        require(rHi == SEED_R40_HI && rLo == SEED_R40_LO, "root40 mismatch");
     }
 
-    function test_loadRoot48_warm() public {
-        bytes32 hi = keccak256("root48_hi");
-        bytes16 lo = bytes16(0x0102030405060708090a0b0c0d0e0f10);
-        bench.storeRoot48(7, hi, lo);
+    function test_loadRoot48_cold() public view {
         (bytes32 rHi, bytes16 rLo) = bench.loadRoot48(7);
-        require(rHi == hi && rLo == lo, "root48 mismatch");
+        require(rHi == SEED_R48_HI && rLo == SEED_R48_LO, "root48 mismatch");
     }
 
     function _buildProof32(uint256 depth, uint256 index)
@@ -140,27 +141,18 @@ contract MerkleBenchTest {
 
     function test_verifyMerkle32_depth32() public view {
         (bytes32 leaf, bytes memory proof, bytes32 root) = _buildProof32(32, 0xA5A5A5A5);
-        uint256 g0 = gasleft();
-        bool ok = bench.verifyMerkle32(leaf, proof, 0xA5A5A5A5, root);
-        uint256 used = g0 - gasleft();
-        require(ok && used > 0, "verify32 failed");
+        require(bench.verifyMerkle32(leaf, proof, 0xA5A5A5A5, root), "verify32 failed");
     }
 
     function test_verifyMerkle40_depth32() public view {
         (bytes32 lHi, bytes8 lLo, bytes memory proof, bytes32 rHi, bytes8 rLo) =
             _buildProof40(32, 0xA5A5A5A5);
-        uint256 g0 = gasleft();
-        bool ok = bench.verifyMerkle40(lHi, lLo, proof, 0xA5A5A5A5, rHi, rLo);
-        uint256 used = g0 - gasleft();
-        require(ok && used > 0, "verify40 failed");
+        require(bench.verifyMerkle40(lHi, lLo, proof, 0xA5A5A5A5, rHi, rLo), "verify40 failed");
     }
 
     function test_verifyMerkle48_depth32() public view {
         (bytes32 lHi, bytes16 lLo, bytes memory proof, bytes32 rHi, bytes16 rLo) =
             _buildProof48(32, 0xA5A5A5A5);
-        uint256 g0 = gasleft();
-        bool ok = bench.verifyMerkle48(lHi, lLo, proof, 0xA5A5A5A5, rHi, rLo);
-        uint256 used = g0 - gasleft();
-        require(ok && used > 0, "verify48 failed");
+        require(bench.verifyMerkle48(lHi, lLo, proof, 0xA5A5A5A5, rHi, rLo), "verify48 failed");
     }
 }
