@@ -1,8 +1,9 @@
-//! FIPS 202 Keccak-f[1600] sponge implementations:
-//! - Keccak-256 (Ethereum original domain suffix 0x01, rate = 136 B, output = 32 B)
-//! - SHA3-256   (FIPS-202 domain suffix 0x06, rate = 136 B, output = 32 B)
-//! - SHA3-384   (FIPS-202 domain suffix 0x06, rate = 104 B, output = 48 B, plus trunc40)
-//! - SHAKE256   (FIPS-202 domain suffix 0x1F, rate = 136 B, output = 40 B or 48 B)
+//! FIPS 202 Keccak-f[1600] & RFC 9861 Keccak-p[1600, 12] sponge implementations:
+//! - Keccak-256      (Ethereum original domain suffix 0x01, rate = 136 B, output = 32 B, 24 rounds)
+//! - SHA3-256        (FIPS-202 domain suffix 0x06, rate = 136 B, output = 32 B, 24 rounds)
+//! - SHA3-384        (FIPS-202 domain suffix 0x06, rate = 104 B, output = 48 B, 24 rounds, plus trunc40)
+//! - SHAKE256        (FIPS-202 domain suffix 0x1F, rate = 136 B, output = 40 B or 48 B, 24 rounds)
+//! - TurboSHAKE256   (RFC 9861 domain byte 0x1F default, rate = 136 B, output = 40 B or 48 B, 12 rounds)
 
 pub const RC: [u64; 24] = [
     0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
@@ -23,12 +24,9 @@ const PI: [usize; 24] = [
     15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
 ];
 
-/// Portable scalar 64-bit FIPS 202 Keccak-f[1600] permutation.
-/// On Apple M2 Pro, keeping all 25 lanes in scalar 64-bit GPRs beats 128-bit NEON
-/// lane-crossing for single-state hashing.
-#[inline]
-pub fn perm(a: &mut [u64; 25]) {
-    for &rc in &RC {
+#[inline(always)]
+fn perm_rounds(a: &mut [u64; 25], rcs: &[u64]) {
+    for &rc in rcs {
         let mut c = [0u64; 5];
         for x in 0..5 {
             c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20];
@@ -56,10 +54,24 @@ pub fn perm(a: &mut [u64; 25]) {
     }
 }
 
-/// Generic stack-allocated sponge over Keccak-f[1600], returning `(out, perm_count)`.
-/// Assumes `OUT <= RATE` (true for all 32B/40B/48B outputs at rate 104B or 136B).
+/// Portable scalar 64-bit FIPS 202 Keccak-f[1600] (24 rounds) permutation.
+/// On Apple M2 Pro, keeping all 25 lanes in scalar 64-bit GPRs beats 128-bit NEON
+/// lane-crossing for single-state hashing.
 #[inline]
-pub fn sponge_fixed<const RATE: usize, const OUT: usize>(
+pub fn perm(a: &mut [u64; 25]) {
+    perm_rounds(a, &RC);
+}
+
+/// Portable scalar 64-bit RFC 9861 Keccak-p[1600, 12] (last 12 rounds: RC[12..24]).
+#[inline]
+pub fn perm_12(a: &mut [u64; 25]) {
+    perm_rounds(a, &RC[12..24]);
+}
+
+/// Generic stack-allocated sponge over Keccak-p[1600, ROUNDS], returning `(out, perm_count)`.
+/// Assumes `OUT <= RATE` (true for all 32B/40B/48B/64B outputs at rate 104B or 136B).
+#[inline]
+pub fn sponge_fixed_rounds<const RATE: usize, const OUT: usize, const REDUCED12: bool>(
     domain_suffix: u8,
     data: &[u8],
 ) -> ([u8; OUT], usize) {
@@ -72,7 +84,11 @@ pub fn sponge_fixed<const RATE: usize, const OUT: usize>(
             let w = u64::from_le_bytes(data[offset + 8 * i..offset + 8 * i + 8].try_into().unwrap());
             state[i] ^= w;
         }
-        perm(&mut state);
+        if REDUCED12 {
+            perm_12(&mut state);
+        } else {
+            perm(&mut state);
+        }
         perms += 1;
         offset += RATE;
     }
@@ -86,7 +102,11 @@ pub fn sponge_fixed<const RATE: usize, const OUT: usize>(
         let w = u64::from_le_bytes(block[8 * i..8 * i + 8].try_into().unwrap());
         state[i] ^= w;
     }
-    perm(&mut state);
+    if REDUCED12 {
+        perm_12(&mut state);
+    } else {
+        perm(&mut state);
+    }
     perms += 1;
 
     let mut out = [0u8; OUT];
@@ -94,6 +114,22 @@ pub fn sponge_fixed<const RATE: usize, const OUT: usize>(
         out[8 * i..8 * i + 8].copy_from_slice(&state[i].to_le_bytes());
     }
     (out, perms)
+}
+
+#[inline]
+pub fn sponge_fixed<const RATE: usize, const OUT: usize>(
+    domain_suffix: u8,
+    data: &[u8],
+) -> ([u8; OUT], usize) {
+    sponge_fixed_rounds::<RATE, OUT, false>(domain_suffix, data)
+}
+
+#[inline]
+pub fn sponge_fixed_12<const RATE: usize, const OUT: usize>(
+    domain_suffix: u8,
+    data: &[u8],
+) -> ([u8; OUT], usize) {
+    sponge_fixed_rounds::<RATE, OUT, true>(domain_suffix, data)
 }
 
 #[inline]
@@ -124,4 +160,14 @@ pub fn shake256_320(data: &[u8]) -> [u8; 40] {
 #[inline]
 pub fn shake256_384(data: &[u8]) -> [u8; 48] {
     sponge_fixed::<136, 48>(0x1F, data).0
+}
+
+#[inline]
+pub fn turboshake256_64(domain_byte: u8, data: &[u8]) -> [u8; 64] {
+    sponge_fixed_12::<136, 64>(domain_byte, data).0
+}
+
+#[inline]
+pub fn turboshake256_384(data: &[u8]) -> [u8; 48] {
+    sponge_fixed_12::<136, 48>(0x1F, data).0
 }

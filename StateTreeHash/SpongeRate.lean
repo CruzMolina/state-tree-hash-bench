@@ -200,4 +200,67 @@ theorem coldRootSstoreGas_40_eq_48 :
     coldRootSstoreGas 40 = coldRootSstoreGas 48 ∧ coldRootSstoreGas 48 = 2 * coldRootSstoreGas 32 := by
   decide
 
+/-! ## EIP-7864 PBT `StemNode` hashing (`stem || 0x00 || subtree_root`) and TurboSHAKE256 rounds -/
+
+/-- Byte length of an EIP-7864 `StemNode` hash input: `stem || 0x00 || subtree_root`. -/
+def pbtStemNodeBytes (stemBytes digestBytes : Nat) : Nat :=
+  stemBytes + 1 + digestBytes
+
+/-- With 48B tree hashes and a widened 47B stem (48B key = `47B stem || 1B subindex`),
+`StemNode` input is 96B (`47 + 1 + 48`), hitting the exact same 7-byte `SHA3-384` cliff. -/
+theorem pbt_stem_node_47_cliff (d : Nat) :
+    pbtStemNodeBytes 47 48 = 96 ∧
+      (keccakPerms RATE_SHA3_384 (pbtStemNodeBytes 47 48 + d) = 1 ↔ d ≤ 7) ∧
+      (keccakPerms RATE_SHAKE256 (pbtStemNodeBytes 47 48 + d) = 1 ↔ d ≤ 39) := by
+  refine ⟨by decide, ?_, ?_⟩
+  · simpa [pbtStemNodeBytes] using sha3_384_merkle48_one_iff d
+  · simpa [pbtStemNodeBytes] using shake256_merkle48_one_iff d
+
+/-- With 48B tree hashes and a 48B stem (49B key = `48B stem || 1B subindex`, clearing 128b BHT),
+`StemNode` input is 97B: `SHA3-384` fits in 1 perm iff `d ≤ 6`, vs `d ≤ 38` for `SHAKE256`. -/
+theorem pbt_stem_node_48_cliff (d : Nat) :
+    pbtStemNodeBytes 48 48 = 97 ∧
+      (keccakPerms RATE_SHA3_384 (pbtStemNodeBytes 48 48 + d) = 1 ↔ d ≤ 6) ∧
+      (keccakPerms RATE_SHAKE256 (pbtStemNodeBytes 48 48 + d) = 1 ↔ d ≤ 38) := by
+  refine ⟨by decide, ?_, ?_⟩
+  · rw [keccakPerms_eq_one_iff (by decide : 0 < RATE_SHA3_384)]
+    unfold pbtStemNodeBytes RATE_SHA3_384
+    omega
+  · rw [keccakPerms_eq_one_iff (by decide : 0 < RATE_SHAKE256)]
+    unfold pbtStemNodeBytes RATE_SHAKE256
+    omega
+
+/-- With 48B tree hashes and a 63B stem (64B = 2 exact EVM words key = `63B stem || 1B subindex`),
+`StemNode` input is 112B: `SHA3-384` (`r = 104 B`) spills to 2 permutations even at `d = 0`,
+while `SHAKE256` / `TurboSHAKE256` (`r = 136 B`) still fit in 1 permutation up to `d ≤ 23`. -/
+theorem pbt_stem_node_63_zero_tag_spill (d : Nat) :
+    pbtStemNodeBytes 63 48 = 112 ∧
+      keccakPerms RATE_SHA3_384 (pbtStemNodeBytes 63 48) = 2 ∧
+      (keccakPerms RATE_SHAKE256 (pbtStemNodeBytes 63 48 + d) = 1 ↔ d ≤ 23) := by
+  refine ⟨by decide, by decide, ?_⟩
+  rw [keccakPerms_eq_one_iff (by decide : 0 < RATE_SHAKE256)]
+  unfold pbtStemNodeBytes RATE_SHAKE256
+  omega
+
+/-- Total Keccak rounds per 96B Merkle node compression:
+- `TurboSHAKE256-384` (RFC 9861, `Keccak-p[1600, 12]`, `r = 136 B`): `12` rounds for all `d ≤ 39`.
+- `SHA3-384` (`Keccak-f[1600]`, 24 rounds, `r = 104 B`): `24` rounds for `d ≤ 7` (`2x`),
+  jumping to `48` rounds for `8 ≤ d ≤ 39` (`4x` TurboSHAKE256 rounds). -/
+theorem turboshake256_rounds_vs_sha3_384 {d : Nat} :
+    (d ≤ 7 →
+      12 * keccakPerms RATE_SHAKE256 (96 + d) = 12 ∧
+      24 * keccakPerms RATE_SHA3_384 (96 + d) = 24) ∧
+    (8 ≤ d → d ≤ 39 →
+      12 * keccakPerms RATE_SHAKE256 (96 + d) = 12 ∧
+      24 * keccakPerms RATE_SHA3_384 (96 + d) = 48) := by
+  constructor
+  · intro h
+    have h1 := (shake256_merkle48_one_iff d).mpr (by omega)
+    have h2 := (sha3_384_merkle48_one_iff d).mpr h
+    omega
+  · intro hlo hhi
+    have h1 := (shake256_merkle48_one_iff d).mpr hhi
+    have h2 := sha3_384_merkle48_cliff hlo (by omega)
+    omega
+
 end StateTreeHash

@@ -35,6 +35,10 @@ def SHA3_384_TRUNC40 : SpongeParams := ⟨320, 768⟩
 def SHAKE256_384 : SpongeParams := ⟨384, 512⟩
 def SHA3_384 : SpongeParams := ⟨384, 768⟩
 def ETH_ADDRESS_160 : SpongeParams := ⟨160, 512⟩
+def PBT_STEM_31 : SpongeParams := ⟨248, 512⟩
+def PBT_STEM_47 : SpongeParams := ⟨376, 512⟩
+def PBT_STEM_48 : SpongeParams := ⟨384, 512⟩
+def PBT_STEM_63 : SpongeParams := ⟨504, 512⟩
 
 /-- Sponge byte rate for Keccak-f[1600] (`(1600 - c) / 8`). -/
 def SpongeParams.rateBytes (p : SpongeParams) : Nat :=
@@ -142,9 +146,29 @@ theorem address_160_security_gap :
       quantumCNS ETH_ADDRESS_160 = 64 ∧
       classicalPreimage ETH_ADDRESS_160 = 160 ∧
       quantumPreimageBHT ETH_ADDRESS_160 = 80 ∧
+      quantumPreimageCNS ETH_ADDRESS_160 = 80 ∧
       classicalCollision SHAKE256_384 - classicalCollision ETH_ADDRESS_160 = 112 ∧
       quantumBHT SHAKE256_384 - quantumBHT ETH_ADDRESS_160 = 75 ∧
       quantumCNS SHAKE256_384 - quantumCNS ETH_ADDRESS_160 = 89 := by
+  decide
+
+/-- EIP-7864 binary state tree (PBT) stem-width security tiers (`key = stem || 1B subindex`):
+- Current 31B stem (`248b`): 124b classical / 82b BHT / 99b CNS (weaker than 32B MPT keys)
+- 47B stem (48B key, `376b`): 188b classical / 125b BHT / 150b CNS (3 bits shy of 128b BHT)
+- 48B stem (49B key, `384b`): 192b classical / 128b BHT / 153b CNS (clears 128b BHT)
+- 63B stem (64B = 2 EVM words, `504b`): 252b classical / 168b BHT / 201b CNS under `c = 512` -/
+theorem pbt_stem_width_security_tiers :
+    (classicalCollision PBT_STEM_31 = 124 ∧ quantumBHT PBT_STEM_31 = 82 ∧
+        quantumCNS PBT_STEM_31 = 99) ∧
+      (classicalCollision PBT_STEM_31 < classicalCollision SHA3_256 ∧
+        quantumBHT PBT_STEM_31 < quantumBHT SHA3_256 ∧
+        quantumCNS PBT_STEM_31 < quantumCNS SHA3_256) ∧
+      (classicalCollision PBT_STEM_47 = 188 ∧ quantumBHT PBT_STEM_47 = 125 ∧
+        quantumCNS PBT_STEM_47 = 150) ∧
+      (classicalCollision PBT_STEM_48 = 192 ∧ quantumBHT PBT_STEM_48 = 128 ∧
+        quantumCNS PBT_STEM_48 = 153) ∧
+      (classicalCollision PBT_STEM_63 = 252 ∧ quantumBHT PBT_STEM_63 = 168 ∧
+        quantumCNS PBT_STEM_63 = 201) := by
   decide
 
 end StateTreeHash

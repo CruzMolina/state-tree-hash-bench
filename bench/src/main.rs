@@ -96,6 +96,7 @@ fn verify_kats(sha2_hw: bool, sha512_hw: bool) {
         to_hex(&keccak::sha3_384(&b136)),
         "ced899b993a69f66251a7872fbb87f8be5967857b2693e3feb032b3440dd94b78cab782debfa10956642ae536a8241e9"
     );
+    assert_eq!(&keccak::sha3_384_trunc40(&b103)[..], &keccak::sha3_384(&b103)[..40]);
 
     // NIST FIPS-202 SHAKE256 (40B and 48B outputs across boundary sizes)
     assert_eq!(
@@ -167,6 +168,21 @@ fn verify_kats(sha2_hw: bool, sha512_hw: bool) {
         );
     }
 
+    // Official IETF RFC 9861 TurboSHAKE256 KATs (single-block empty D=0x1F & 3-block ptn(17^2) D=0x07)
+    assert_eq!(
+        to_hex(&keccak::turboshake256_64(0x1F, b"")),
+        "367a329dafea871c7802ec67f905ae13c57695dc2c6663c61035f59a18f8e7db11edc0e12e91ea60eb6b32df06dd7f002fbafabb6e13ec1cc20d995547600db0"
+    );
+    let ptn_289: Vec<u8> = (0..289usize).map(|i| (i % 251) as u8).collect();
+    assert_eq!(
+        to_hex(&keccak::turboshake256_64(0x07, &ptn_289)),
+        "c52174abf28295e15dfb37b946ac36bd3a6bcc98c074fc25199e0530425cc5edd4dfd43dc3e7e6491a13179830c3c750c9237e83fd9a3fec4603ff57e4222ef2"
+    );
+    assert_eq!(
+        to_hex(&keccak::turboshake256_384(b"")),
+        "367a329dafea871c7802ec67f905ae13c57695dc2c6663c61035f59a18f8e7db11edc0e12e91ea60eb6b32df06dd7f00"
+    );
+
     // Verify exact permutation/compression boundary counts matching Lean 4 theorems
     assert_eq!(keccak::sponge_fixed::<104, 48>(0x06, &b103).1, 1);
     assert_eq!(keccak::sponge_fixed::<104, 48>(0x06, &b104).1, 2);
@@ -174,6 +190,12 @@ fn verify_kats(sha2_hw: bool, sha512_hw: bool) {
     assert_eq!(keccak::sponge_fixed::<136, 48>(0x1F, &b104).1, 1);
     assert_eq!(keccak::sponge_fixed::<136, 48>(0x1F, &vec![0u8; 135]).1, 1);
     assert_eq!(keccak::sponge_fixed::<136, 48>(0x1F, &b136).1, 2);
+    assert_eq!(keccak::sponge_fixed_12::<136, 48>(0x1F, &vec![0u8; 135]).1, 1);
+    assert_eq!(keccak::sponge_fixed_12::<136, 48>(0x1F, &b136).1, 2);
+    // EIP-7864 PBT 63B-stem StemNode (`63 + 1 + 48 = 112 B`): SHA3-384 spills even at d=0
+    assert_eq!(keccak::sponge_fixed::<104, 48>(0x06, &vec![0u8; 112]).1, 2);
+    assert_eq!(keccak::sponge_fixed::<136, 48>(0x1F, &vec![0u8; 112]).1, 1);
+    assert_eq!(keccak::sponge_fixed_12::<136, 48>(0x1F, &vec![0u8; 112]).1, 1);
     assert_eq!(sha2::sha256_counted(&vec![0u8; 64], sha2_hw).1, 2);
     assert_eq!(sha2::sha384_counted(&vec![0u8; 111], sha512_hw).1, 1);
     assert_eq!(sha2::sha384_counted(&vec![0u8; 112], sha512_hw).1, 2);
@@ -243,53 +265,53 @@ fn main() {
 
     let cores = thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     println!("==========================================================================");
-    println!("State-Tree Hash Benchmark (SHA3-384 vs SHAKE256-384 vs 40B vs SHA-384)");
+    println!("State-Tree Hash Benchmark (SHA3-384 vs SHAKE256-384 vs TurboSHAKE256 vs SHA-384)");
     println!("Arch: {} | FEAT_SHA256={} | FEAT_SHA512={} | Cores={}",
         std::env::consts::ARCH, sha2_hw, sha512_hw, cores);
-    println!("All NIST FIPS-202 & FIPS-180-4 KATs + boundary counts PASSED.");
+    println!("All NIST FIPS-202, RFC 9861 TurboSHAKE256, & FIPS-180-4 KATs PASSED.");
     println!("==========================================================================\n");
 
-    // Global CPU warmup across Keccak (both rates) and SHA-2 HW engines
+    // Global CPU warmup across Keccak (24r/12r, both rates) and SHA-2 HW engines
     let warm = [0x42u8; 128];
     for _ in 0..200_000 {
         black_box(keccak::sha3_384(black_box(&warm)));
-        black_box(keccak::sha3_384_trunc40(black_box(&warm[..80])));
+        black_box(keccak::turboshake256_384(black_box(&warm[..96])));
         black_box(sha2::sha384(black_box(&warm[..96]), sha512_hw));
         black_box(sha2::sha256(black_box(&warm[..64]), sha2_hw));
     }
 
     // 1. 2-to-1 Merkle Compression Cliff across domain/tweak lengths d
     println!("### 1. 2-to-1 Merkle Node Compression vs. Domain/Tweak Overhead `d` (ns/op, p10 of 15)");
-    println!("| Domain `d` (B) | Keccak-256 (64+d) | SHA-256 HW (64+d) | SHAKE256-320 (80+d) | SHA3-384t40 (80+d) | SHAKE256-384 (96+d) | SHA3-384 (96+d) | SHA-384 HW (96+d) | SHA3-384/SHAKE256 |");
+    println!("| Domain `d` (B) | Keccak-256 (64+d) | SHA-256 HW (64+d) | SHAKE256-384 (96+d) | TurboSHAKE256-384 (96+d) | SHA3-384 (96+d) | SHA-384 HW (96+d) | SHA3/SHAKE | SHA3/Turbo |");
     println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
     for &d in &[0usize, 1, 7, 8, 15, 16, 23, 24, 31, 39, 40] {
         let in64: Vec<u8> = (0..(64 + d)).map(|i| (i * 13 + 5) as u8).collect();
-        let in80: Vec<u8> = (0..(80 + d)).map(|i| (i * 17 + 3) as u8).collect();
         let in96: Vec<u8> = (0..(96 + d)).map(|i| (i * 19 + 1) as u8).collect();
         let iters = 30_000;
 
         let t_k256 = bench_ns(iters, || { black_box(keccak::keccak256(black_box(&in64))); });
         let t_s256 = bench_ns(iters, || { black_box(sha2::sha256(black_box(&in64), sha2_hw)); });
-        let t_sk40 = bench_ns(iters, || { black_box(keccak::shake256_320(black_box(&in80))); });
-        let t_s340 = bench_ns(iters, || { black_box(keccak::sha3_384_trunc40(black_box(&in80))); });
         let t_sk48 = bench_ns(iters, || { black_box(keccak::shake256_384(black_box(&in96))); });
+        let t_ts48 = bench_ns(iters, || { black_box(keccak::turboshake256_384(black_box(&in96))); });
         let t_s348 = bench_ns(iters, || { black_box(keccak::sha3_384(black_box(&in96))); });
         let t_s384 = bench_ns(iters, || { black_box(sha2::sha384(black_box(&in96), sha512_hw)); });
 
         let p_s348 = keccak::sponge_fixed::<104, 48>(0x06, &in96).1;
         let p_sk48 = keccak::sponge_fixed::<136, 48>(0x1F, &in96).1;
+        let p_ts48 = keccak::sponge_fixed_12::<136, 48>(0x1F, &in96).1;
         let p_s384 = sha2::sha384_counted(&in96, sha512_hw).1;
 
         println!(
-            "| {:2} | {:6.1} | {:6.1} | {:6.1} | {:6.1} | {:6.1} ({}p) | {:6.1} ({}p) | {:6.1} ({}b) | {:5.2}x |",
-            d, t_k256, t_s256, t_sk40, t_s340, t_sk48, p_sk48, t_s348, p_s348, t_s384, p_s384, t_s348 / t_sk48
+            "| {:2} | {:6.1} | {:6.1} | {:6.1} ({}p) | {:6.1} ({}p) | {:6.1} ({}p) | {:6.1} ({}b) | {:5.2}x | {:5.2}x |",
+            d, t_k256, t_s256, t_sk48, p_sk48, t_ts48, p_ts48, t_s348, p_s348, t_s384, p_s384,
+            t_s348 / t_sk48, t_s348 / t_ts48
         );
     }
 
     // 2. Bulk Hashing Throughput (1 KiB, 64 KiB, 1 MiB)
     println!("\n### 2. Bulk Hashing Latency & Throughput (MiB/s, p10 of 15)");
-    println!("| Size | Keccak-256 | SHAKE256-384 (r=136) | SHA3-384 (r=104) | SHA3-384/SHAKE256 | SHA-256 HW | SHA-384 HW |");
+    println!("| Size | Keccak-256 | SHAKE256-384 (r=136) | TurboSHAKE256-384 (12r) | SHA3-384 (r=104) | SHA-256 HW | SHA-384 HW |");
     println!("|---:|---:|---:|---:|---:|---:|---:|");
 
     for &(label, size, iters) in &[
@@ -300,14 +322,15 @@ fn main() {
         let buf: Vec<u8> = (0..size).map(|i| (i.wrapping_mul(29)) as u8).collect();
         let t_k256 = bench_ns(iters, || { black_box(keccak::keccak256(black_box(&buf))); });
         let t_sk48 = bench_ns(iters, || { black_box(keccak::shake256_384(black_box(&buf))); });
+        let t_ts48 = bench_ns(iters, || { black_box(keccak::turboshake256_384(black_box(&buf))); });
         let t_s348 = bench_ns(iters, || { black_box(keccak::sha3_384(black_box(&buf))); });
         let t_s256 = bench_ns(iters, || { black_box(sha2::sha256(black_box(&buf), sha2_hw)); });
         let t_s384 = bench_ns(iters, || { black_box(sha2::sha384(black_box(&buf), sha512_hw)); });
 
         let mbps = |ns: f64| (size as f64 / (1024.0 * 1024.0)) / (ns * 1e-9);
         println!(
-            "| {:>6} | {:6.0} MiB/s | {:6.0} MiB/s | {:6.0} MiB/s | {:5.2}x | {:6.0} MiB/s | {:6.0} MiB/s |",
-            label, mbps(t_k256), mbps(t_sk48), mbps(t_s348), t_s348 / t_sk48, mbps(t_s256), mbps(t_s384)
+            "| {:>6} | {:6.0} MiB/s | {:6.0} MiB/s | {:6.0} MiB/s | {:6.0} MiB/s | {:6.0} MiB/s | {:6.0} MiB/s |",
+            label, mbps(t_k256), mbps(t_sk48), mbps(t_ts48), mbps(t_s348), mbps(t_s256), mbps(t_s384)
         );
     }
 
@@ -322,9 +345,11 @@ fn main() {
         ("SHA-256 HW (32B, d=0)", 64, Box::new(move |b| sha2::sha256(b, sha2_hw)[0])),
         ("SHAKE256-320 (40B, d=0)", 80, Box::new(|b| keccak::shake256_320(b)[0])),
         ("SHAKE256-384 (48B, d=0)", 96, Box::new(|b| keccak::shake256_384(b)[0])),
+        ("TurboSHAKE256-384 (48B, d=0)", 96, Box::new(|b| keccak::turboshake256_384(b)[0])),
         ("SHA3-384 (48B, d=0)", 96, Box::new(|b| keccak::sha3_384(b)[0])),
         ("SHA-384 HW (48B, d=0)", 96, Box::new(move |b| sha2::sha384(b, sha512_hw)[0])),
         ("SHAKE256-384 (48B, d=8 tag)", 104, Box::new(|b| keccak::shake256_384(b)[0])),
+        ("TurboSHAKE256-384 (48B, d=8 tag)", 104, Box::new(|b| keccak::turboshake256_384(b)[0])),
         ("SHA3-384 (48B, d=8 tag -> CLIFF)", 104, Box::new(|b| keccak::sha3_384(b)[0])),
         ("SHA-384 HW (48B, d=8 tag)", 104, Box::new(move |b| sha2::sha384(b, sha512_hw)[0])),
     ];
@@ -335,6 +360,32 @@ fn main() {
         let f2 = Arc::clone(&f_arc);
         let tn = bench_batched_layer(nodes, cores, len, move |b| f2(b));
         println!("| {:<34} | {:>3} | {:8.1} | {:8.1} |", name, len, t1, tn);
+    }
+
+    // 4. EIP-7864 PBT StemNode Hash (`stem || 0x00 || 48B subtree_root`, d = 0)
+    println!("\n### 4. EIP-7864 PBT StemNode Hash (`stem || 0x00 || 48B root`, ns/op, p10 of 15)");
+    println!("| Stem Width | Key Width | Input (B) | SHAKE256-384 | TurboSHAKE256-384 | SHA3-384 | SHA-384 HW |");
+    println!("|---|---:|---:|---:|---:|---:|---:|");
+    for &(label, key_w, len) in &[
+        ("31B (current EIP-7864)", 32usize, 80usize),
+        ("47B (48B key)", 48usize, 96usize),
+        ("48B (49B key, 128b BHT)", 49usize, 97usize),
+        ("63B (64B = 2 EVM words)", 64usize, 112usize),
+    ] {
+        let buf: Vec<u8> = (0..len).map(|i| (i * 23 + 9) as u8).collect();
+        let iters = 30_000;
+        let t_sk = bench_ns(iters, || { black_box(keccak::shake256_384(black_box(&buf))); });
+        let t_ts = bench_ns(iters, || { black_box(keccak::turboshake256_384(black_box(&buf))); });
+        let t_s3 = bench_ns(iters, || { black_box(keccak::sha3_384(black_box(&buf))); });
+        let t_hw = bench_ns(iters, || { black_box(sha2::sha384(black_box(&buf), sha512_hw)); });
+        let p_sk = keccak::sponge_fixed::<136, 48>(0x1F, &buf).1;
+        let p_ts = keccak::sponge_fixed_12::<136, 48>(0x1F, &buf).1;
+        let p_s3 = keccak::sponge_fixed::<104, 48>(0x06, &buf).1;
+        let p_hw = sha2::sha384_counted(&buf, sha512_hw).1;
+        println!(
+            "| {:<24} | {:>3} B | {:>3} B | {:6.1} ({}p) | {:6.1} ({}p) | {:6.1} ({}p) | {:6.1} ({}b) |",
+            label, key_w, len, t_sk, p_sk, t_ts, p_ts, t_s3, p_s3, t_hw, p_hw
+        );
     }
 }
 
