@@ -44,6 +44,11 @@ contract WideKeyBenchTest {
         require(bench.balSplitA(CAROL) == 10 ether && bench.balSplitB(CAROL) == 10 ether, "split cold");
     }
 
+    function test_transferSplitMirror_selfTransfer_noInflation() public {
+        bench.transferSplitMirror(ALICE, ALICE, 10 ether);
+        require(bench.balSplitA(ALICE) == 1000 ether && bench.balSplitB(ALICE) == 1000 ether, "self xfer");
+    }
+
     /// @notice Demonstrates Vitalik's single-key collision hazard: colliding ONLY `balSplitA[ALICE]`
     ///         (at 2^85.3 BHT / 2^102.4 CNS) breaks ALICE's mirror invariant and permanently DoS's
     ///         her transfers even though `balSplitB[ALICE]` was never collided.

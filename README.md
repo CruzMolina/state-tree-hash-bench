@@ -13,7 +13,7 @@ Quantitative benchmarks and zero-dependency Lean 4 arithmetic proofs evaluating 
 
 2. **`TurboSHAKE256-384` (IETF RFC 9861, `Keccak-p[1600, 12]`) nearly ties ARMv8 hardware `SHA-384` in portable software and cuts STARK rounds 2x to 4x vs `SHA3-384`, with a 100-year round-margin trade-off.**
    - In pure portable Rust on Apple M2 Pro, `TurboSHAKE256-384` runs at **`116.9–122.1 ns`** across `d = 0..39` (`1.85x` faster than `SHA3-384` at `d = 0..7`, **`3.47x–3.60x`** faster across `d = 8..39`, and `1.6x` faster than hardware `SHA-384 HW` across `d = 16..39`), reaching **`1,249 MiB/s`** bulk (`1 MiB`, within `2.8%` of ARMv8 `SHA-384 HW` at `1,285 MiB/s`) and `22.4 ns/node` batched 12T at `d = 8` (vs `61.6 ns/node` for `SHA3-384`).
-   - *100-year ossification caveat:* Best published Keccak Crunchy Contest attacks reach **6-round practical collisions** (Song et al. 2017) and **5-round practical preimages** (Lin et al. 2025/2026) on reduced-capacity Keccak-f[1600]. That gives 12-round `TurboSHAKE256` a `2.0x` collision round margin (vs `4.0x` for 24-round `SHAKE256`), and `TurboSHAKE256` is IETF RFC 9861 rather than NIST FIPS 202.
+   - *100-year ossification caveat:* Best published Keccak Crunchy Contest attacks reach **6-round practical collisions on `Keccak-f[1600]`** (`c = 160`, Song, Liao, and Guo, CRYPTO 2017; theoretical 6-round collisions also apply to `SHAKE128`/`Keccak-256`) and **5-round practical preimages on `Keccak-f[800]`** (`r = 640, c = 160`, Lin et al., 2025/2026). That gives 12-round `TurboSHAKE256` a `2.0x` collision round margin (vs `4.0x` for 24-round `SHAKE256`), and `TurboSHAKE256` is IETF RFC 9861 rather than NIST FIPS 202.
 
 3. **On the EVM and CL SSZ, 40-byte digests pay the full 48-byte 2-word/2-slot transition tax without clearing 128-bit BHT quantum collision security.**
    - Every digest strictly wider than 32 bytes spills into **2 EVM stack words**, **2 EVM storage slots**, and **2 CL SSZ 32-byte chunks**, and overflows Solidity's `0x00..0x40` scratch space.
@@ -22,7 +22,7 @@ Quantitative benchmarks and zero-dependency Lean 4 arithmetic proofs evaluating 
 4. **Widening keys at PBT (`EIP-7864`) time: 31B stems are weaker than 32B MPT keys, Solidity 2-key splits double transfer gas and still fail on 1-key collisions, and 63B stems spill both `SHA3-384` and `SHA-384 HW` at `d = 0`.**
    - EIP-7864's current 31-byte (`248b`) stem has only `124b` classical / `82.7b` BHT / `99.2b` CNS collision security (weaker than 32B MPT keys). Widening to a **48B stem** (`49B` key) clears `128b` BHT, and a **63B stem** (`64B` = 2 EVM words) reaches `168b` BHT / `201.6b` CNS under `c = 512`.
    - For EIP-7864 `StemNode` hashing (`stem || 0x00 || 48B subtree_root`), a 63B stem produces a **`112 B` input**: both `SHA3-384` (`r = 104 B`, `418.4 ns`, 2p) and `SHA-384 HW` (`111 B` 1-block cap, `200.3 ns`, 2b) spill even at `d = 0`, while `SHAKE256-384` (`219.7 ns`, 1p) and `TurboSHAKE256-384` (`117.4 ns`, 1p) stay 1 permutation with `23 B` of headroom left.
-   - In [`WideKeyBench.sol`](evm/src/WideKeyBench.sol), simulating `>32B` keys in Solidity by mirroring an ERC-20 balance across two 32-byte keys nearly doubles pure execution gas (`10,868 -> 21,335` gas existing recipient, `+96.3%`; `27,968 -> 55,535` gas new recipient, `+98.6%`) and **still breaks on a single-key collision** (verified in `test_splitKey_singleKeyCollision_causesDoS`). Pairing wide PBT stems with a native wide-key or memory-keyed `SLOAD_BYTES` / `SSTORE_BYTES` opcode avoids the 2-slot key duplication and removes the inner EVM `keccak256`.
+   - In [`WideKeyBench.sol`](evm/src/WideKeyBench.sol), simulating `>32B` keys in Solidity by mirroring an ERC-20 balance across two 32-byte keys nearly doubles pure execution gas (`10,868 -> 21,320` gas existing recipient, `+96.2%`; `27,968 -> 55,520` gas new recipient, `+98.5%`) and **still breaks on a single-key collision** (verified in `test_splitKey_singleKeyCollision_causesDoS`). Pairing wide PBT stems with a native wide-key or memory-keyed `SLOAD_BYTES` / `SSTORE_BYTES` opcode avoids the 2-slot key duplication and removes the inner EVM `keccak256`.
 
 ![PBT Wide Keys and Split-Key ERC-20 Gas](assets/pbt_wide_keys_and_turboshake.png)
 
@@ -102,7 +102,7 @@ Zero-dependency Rust implementation in [`bench/`](bench/) (`FEAT_SHA256=true`, `
 
 ---
 
-## 3. Foundry EVM Gas Benchmarks (`14/14` Tests Passing)
+## 3. Foundry EVM Gas Benchmarks (`15/15` Tests Passing)
 
 Zero-dependency Foundry suite in [`evm/`](evm/) (`Solc 0.8.28`, optimizer 200 runs, Cancun). All gas figures below are **pure EVM execution gas** (excluding the 21,000 base transaction fee).
 
@@ -127,8 +127,8 @@ Measured via `forge test --no-isolate --match-contract WideKeyBenchTest -vvvv` (
 
 | ERC-20 Transfer Case | Standard 1-Key (`32B`) | Solidity 2-Key Mirror (`2 x 32B`) | Overhead | Single 32B Key Collision (`85b BHT`) |
 |---|---:|---:|---:|---|
-| Existing recipient (warm updates) | 10,868 gas (32,448 tx) | **21,335 gas** (42,915 tx) | **+96.3% (+10,467)** | Mirror mismatch -> permanent DoS (`SplitKeyCorrupted`) |
-| New recipient (zero -> non-zero) | 27,968 gas (49,560 tx) | **55,535 gas** (77,127 tx) | **+98.6% (+27,567)** | Mirror mismatch -> permanent DoS (`SplitKeyCorrupted`) |
+| Existing recipient (warm updates) | 10,868 gas (32,448 tx) | **21,320 gas** (42,900 tx) | **+96.2% (+10,452)** | Mirror mismatch -> permanent DoS (`SplitKeyCorrupted`) |
+| New recipient (zero -> non-zero) | 27,968 gas (49,560 tx) | **55,520 gas** (77,112 tx) | **+98.5% (+27,552)** | Mirror mismatch -> permanent DoS (`SplitKeyCorrupted`) |
 
 ---
 
@@ -143,7 +143,7 @@ cd bench
 cargo test --target aarch64-apple-darwin
 cargo run --release --target aarch64-apple-darwin
 
-# 3. Foundry EVM gas benchmarks (14 tests across MerkleBench + WideKeyBench)
+# 3. Foundry EVM gas benchmarks (15 tests across MerkleBench + WideKeyBench)
 cd ../evm
 forge inspect MerkleBench gasEstimates
 forge test --no-isolate --match-contract WideKeyBenchTest -vvvv

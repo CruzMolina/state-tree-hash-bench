@@ -47,15 +47,15 @@ contract WideKeyBench {
         if (aFrom != bFrom) revert SplitKeyCorrupted();
         if (aFrom < amount) revert InsufficientBalance();
 
-        uint256 aTo = balSplitA[to];
-        uint256 bTo = balSplitB[to];
-        if (aTo != bTo) revert SplitKeyCorrupted();
-
         unchecked {
             uint256 nextFrom = aFrom - amount;
             balSplitA[from] = nextFrom;
             balSplitB[from] = nextFrom;
         }
+
+        uint256 aTo = balSplitA[to];
+        uint256 bTo = balSplitB[to];
+        if (aTo != bTo) revert SplitKeyCorrupted();
         uint256 nextTo = aTo + amount;
         balSplitA[to] = nextTo;
         balSplitB[to] = nextTo;

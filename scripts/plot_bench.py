@@ -170,7 +170,7 @@ x2 = np.arange(len(tx_cases))
 w2 = 0.28
 
 gas_std   = [10.868, 27.968]
-gas_split = [21.335, 55.535]
+gas_split = [21.320, 55.520]
 
 c1 = p2.bar(x2 - w2 / 2, gas_std,   width=w2, color="#2563eb", label="Standard 1-key ERC-20 (or native wide-key SLOAD)")
 c2 = p2.bar(x2 + w2 / 2, gas_split, width=w2, color="#dc2626", label="Solidity 2-key split workaround (still fails 1-key coll)")
